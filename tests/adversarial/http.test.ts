@@ -84,6 +84,31 @@ describe('ordering, gaps and duplicates', () => {
     expect(performance.now() - t0).toBeGreaterThanOrEqual(190);
     expect((await post(n.transfer(2, 10))).body).toEqual({ error: 'STALE_SEQ' });
   });
+  it('a gap filled just before the timeout is processed in order (no give-up)', async () => {
+    const n = night({ balances: { 'A-1': 100 }, gap: 400 });
+    await post(n.start);
+    const late3 = post(n.transfer(3, 80));
+    await new Promise((r) => setTimeout(r, 300)); // < gap_timeout_ms
+    const r2 = await post(n.transfer(2, 60));
+    const r3 = await late3;
+    expect(r2.body.decision).toBe('APPROVE');
+    expect(r3.body.reason_codes).toEqual(['INSUFFICIENT_FUNDS']);
+  });
+  it('a duplicate of a still-buffered seq waits and gets the same answer', async () => {
+    const n = night({ gap: 300 });
+    await post(n.start);
+    const [a, b] = await Promise.all([post(n.transfer(3, 10)), post(n.transfer(3, 10))]);
+    expect(a.raw).toBe(b.raw);
+    expect((await post(n.transfer(3, 11))).body).toEqual({ error: 'PAYLOAD_MISMATCH' });
+  });
+  it('several nights in parallel with ~30-request bursts stay fast and correct', async () => {
+    const nights = Array.from({ length: 6 }, () => night({ balances: { 'A-1': 5000 } }));
+    await Promise.all(nights.map((n) => post(n.start)));
+    const t0 = performance.now();
+    const results = await Promise.all(nights.map((n) => Promise.all(Array.from({ length: 30 }, (_, i) => post(n.transfer(i + 2, 500))))));
+    expect(performance.now() - t0).toBeLessThan(3000);
+    for (const rs of results) expect(rs.filter((r) => r.body.decision === 'APPROVE')).toHaveLength(10);
+  });
   it('duplicate replays the first answer byte-for-byte even after a rules change; mismatch is 409', async () => {
     const n = night();
     await post(n.start);
