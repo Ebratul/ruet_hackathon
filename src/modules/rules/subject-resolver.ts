@@ -38,7 +38,7 @@ function eventTypes(t: string): string[] {
   if (has(t, /\blog(ged)? ?in|\blogins?\b|\bsign(ed)? ?in/)) out.add('LOGIN');
   if (has(t, /\bsim\b/)) out.add('SIM_SWAP');
   if (has(t, /password|\breset\b/)) out.add('PASSWORD_RESET');
-  if (has(t, /device changes?|changed (the |their |its )?device|moved (the|their|this) account|new device|switched devices?/)) out.add('DEVICE_CHANGE');
+  if (has(t, /device changes?|changed (the |their |its )?device|device (?:was|were|has been|got) changed|changed devices?|moved (the|their|this) account|new device|switched devices?/)) out.add('DEVICE_CHANGE');
   if (has(t, /beneficiar/)) out.add('BENEFICIARY_ADD');
   return [...out].sort();
 }
@@ -168,7 +168,7 @@ const CUES: Array<[RegExp, string | ((v: unknown, t: string) => string)]> = [
   [/home|usual (city|district|place|location)/, (v, t) => (/\b(made|happened|took place|done|sent|paid|whether|was in|is in)\b/.test(t) || typeof v !== 'string' ? 'txn.geo_is_home' : 'event.customer.home_geo')],
   [/balance|could still spend|available (money|funds)/, 'account.balance'],
   [/average monthly|monthly average|avg monthly/, 'event.customer.avg_monthly_out'],
-  [/account (was )?opened|account age|age of the account|account is .* days old|days since .* opened/, 'event.customer.account_age_days'],
+  [/account (was )?opened|account age|age of the account|account is\b.*\bdays? old|days since .* opened/, 'event.customer.account_age_days'],
   [/last active|inactive|dormant|days since .* (active|activity)/, 'event.customer.last_active_days'],
   [/age band|\baged?\b|years old/, 'event.customer.age_band'],
   [/segment/, 'event.customer.segment'],

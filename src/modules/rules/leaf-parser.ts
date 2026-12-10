@@ -17,7 +17,7 @@ export interface Literals {
   lists: unknown[][];
 }
 
-const UNIT = String.raw`(?:\s+(?:taka|tk|minutes?|mins?|times?|days?|hours?|percent|per cent|%|payments?|transfers?|logins?|cash-?outs?))*(?:\s+ago)?`;
+const UNIT = String.raw`(?:\s+(?:taka|tk|minutes?|mins?|times?|days?|hours?|percent|per cent|%|payments?|transfers?|logins?|cash-?outs?|old))*(?:\s+ago)?`;
 const NUM = String.raw`(-?\d+)`;
 
 interface NumericPattern { re: RegExp; op: Operator }
@@ -210,6 +210,9 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
     }
   }
 
+  // A bare predicate ("the payee is new", "sent by RTGS") is one short clause: if the clause still holds a
+  // number, a quoted value or an "and", it is several clauses glued together and must be split instead.
+  if (/\band\b|\d|__[QL]\d+__/i.test(clause)) return null;
   const en = enumPredicate(clause);
   if (en) return en;
   if (/^(?:it'?s|it is|this is|(?:the|this) (?:event|transaction|payment) is) an? (?:transfer|mfs cash-?out|cash-?out|card payment|card transaction|bill payment)$/i.test(clause)) {

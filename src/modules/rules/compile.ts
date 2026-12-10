@@ -131,13 +131,31 @@ function flatten(c: Condition): Condition {
   return c;
 }
 
+/** A leaf whose subject is empty or only unit words ("… 1000 or more and 5000 or less"). */
+const ELIDED = /^unknown:(?:\s|taka|tk|minutes?|mins?|days?|times?|percent|ago|old)*$/;
+
+/** "the amount is 1000 or more and 5000 or less": an elided subject repeats the previous sibling's. */
+function fillElided(c: Condition): Condition {
+  if ('not' in c) return { not: fillElided(c.not) };
+  if (!('all' in c) && !('any' in c)) return c;
+  const kids = ('all' in c ? c.all : c.any).map(fillElided);
+  for (let i = 1; i < kids.length; i++) {
+    const k = kids[i]!;
+    const prev = kids[i - 1]!;
+    if ('fact' in k && ELIDED.test(k.fact) && 'fact' in prev && !prev.fact.startsWith('unknown:')) {
+      kids[i] = { ...k, fact: prev.fact };
+    }
+  }
+  return 'all' in c ? { all: kids } : { any: kids };
+}
+
 export function compileRule(raw: RawRule, budget: CompileBudget = newBudget()): CompiledRule {
   const lit: Literals = { quoted: [], lists: [] };
   const text = protect(raw.text, lit);
   const { condition, then, stop } = splitOutcome(text);
   const parsed = new ConditionParser(lit, budget).parse(condition);
   if (parsed === null) throw new CompileError(`cannot parse condition: ${condition}`);
-  return { id: raw.id, priority: raw.priority, when: flatten(parsed.cond), then, stop };
+  return { id: raw.id, priority: raw.priority, when: fillElided(flatten(parsed.cond)), then, stop };
 }
 
 function collectFacts(c: Condition, out: Set<string>): void {
