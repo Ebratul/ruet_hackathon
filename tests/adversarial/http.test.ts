@@ -84,6 +84,36 @@ describe('ordering, gaps and duplicates', () => {
     expect(performance.now() - t0).toBeGreaterThanOrEqual(190);
     expect((await post(n.transfer(2, 10))).body).toEqual({ error: 'STALE_SEQ' });
   });
+  it('many separate gaps are given up together: no answer waits much more than one gap timeout', async () => {
+    const n = night({ gap: 300 });
+    await post(n.start);
+    await post(n.transfer(2, 10));
+    const t0 = performance.now();
+    // 4, 6, 8, 10, 12 are lost; sequential timers would make seq 13 wait 6 × 300 ms.
+    const sent = [3, 5, 7, 9, 11, 13].map(async (q) => {
+      const r = await post(n.transfer(q, 10));
+      return { q, status: r.status, ms: performance.now() - t0 };
+    });
+    const got = await Promise.all(sent);
+    for (const g of got) {
+      expect(g.status).toBe(200);
+      expect(g.ms).toBeLessThan(700);
+    }
+    for (const q of [4, 6, 8, 10, 12]) expect((await post(n.transfer(q, 10))).body).toEqual({ error: 'STALE_SEQ' });
+  });
+  it('a gap that appears later gets its own full timeout', async () => {
+    const n = night({ balances: { 'A-1': 100 }, gap: 400 });
+    await post(n.start);
+    const r3 = post(n.transfer(3, 10)); // gap at 2 visible from now
+    await new Promise((r) => setTimeout(r, 250));
+    const r5 = post(n.transfer(5, 10)); // gap at 4 visible from now (+250 ms)
+    await new Promise((r) => setTimeout(r, 300)); // t≈550: 2 given up at 400; 4 still inside its window
+    const r4 = await post(n.transfer(4, 10));
+    expect(r4.status).toBe(200);
+    expect((await r3).status).toBe(200);
+    expect((await r5).status).toBe(200);
+    expect((await post(n.transfer(2, 10))).body).toEqual({ error: 'STALE_SEQ' });
+  });
   it('a gap filled just before the timeout is processed in order (no give-up)', async () => {
     const n = night({ balances: { 'A-1': 100 }, gap: 400 });
     await post(n.start);

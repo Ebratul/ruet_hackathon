@@ -28,6 +28,8 @@ export interface PendingEvent {
   event: Record<string, unknown>;
   payloadKey: string;
   waiters: Array<(r: StoredResponse) => void>;
+  /** Monotonic arrival time (ms), used only to time the gap wait — never by rules (C5). */
+  arrivedAt: number;
 }
 
 export interface Session {
