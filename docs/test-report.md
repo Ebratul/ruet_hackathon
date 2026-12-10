@@ -15,6 +15,7 @@
 | 6 Adversarial | 19:00 | localhost | 40/40 | **53/53** (unit + HTTP adversarial) | – | `3482969` |
 | 6b More adversarial + fuzz | 19:05 | localhost + `node dist/server.js` | 40/40 | 57/57 (adds gap-fill, buffered duplicate, 6 parallel nights, 400-event fuzz) | 2 ms / 29 ms | `22396ca` |
 | 6c Independent audit fixes | 19:40 | localhost | 40/40 | **87/87** (multi-gap latency, 28 audit wordings, `received_at < ts`) | 2 ms / 50 ms | see git log |
+| 6d Suite A + Suite B | 19:55 | localhost | 40/40 | **232/232** (87 existing + 138 corpus + 7 metamorphic properties over 300 nights) | 2 ms / 49 ms | see git log |
 | 7 Final (deployed) | | VPS URL | _run `BASE_URL=<url> npm run harness` after deploy_ | | | |
 
 ## Coverage checklist (one row per hidden-test family)
@@ -49,6 +50,27 @@ ledger, verdicts and freeze. Fixed:
   one", amount filters after "whose amount is", plain-word enums in lists, more stop/freeze forms, empty
   "at least one of" group). A deterministic per-ruleset step budget now bounds compile time (≈ 3.7 s worst).
 - **Validation:** `received_at` earlier than `ts` ⇒ `400 INVALID_FIELD` (A12).
+
+## Suite A — rule-language corpus (`tests/unit/compile-corpus.test.ts`)
+
+138 cases in `tests/fixtures/rule-corpus.json`, texts **and** expected trees written by an independent author
+from the two PDFs only (no access to `src/`, our tests or docs; nothing derived by running the compiler).
+Compared after decision-preserving normalisation (flatten same-kind groups, one-child group = child, child
+order ignored, `is_missing` value ignored, undefined facts = one missing fact).
+First run 126/138. Root causes fixed in the compiler (expected trees unchanged): equality with a unit
+("is 9999 Taka"); "usual city **or** district" split as two conditions; whitespace inside quoted values
+collapsed; "if all of these **hold**:" read as the decision; no cues for `event.success`, `event.verdict`,
+`event.ref_seq`, `event.old_device_id`, `event.new_device_id`, `event.beneficiary.*`; plain event-type and
+verdict words in lists/equality; an ordering on a text field now reads an undefined fact. Now **138/138**.
+
+## Suite B — metamorphic nights (`tests/metamorphic/`)
+
+300 seeded valid nights (seeds 20261210–20261509; 75 with dropped seqs; ~43 000 requests). Each night is
+delivered ordered, in shuffled waves with duplicates, as a burst, interleaved with a night reusing its
+account ids, and twice. Properties P1–P7 (identical responses, byte-identical resends, STALE_SEQ for late
+copies, independent ledger model + money conservation, no 5xx / >8 s / non-JSON) all pass; slowest request
+≈ 0.3 s. Mutation check: a planted ledger bug (P6) and a planted sequencer bug (P1, P4) are caught.
+Reproduce one night: `METAMORPHIC_SEED=<seed> METAMORPHIC_NIGHTS=1 npx vitest run tests/metamorphic`.
 
 ## Known failures / open issues
 

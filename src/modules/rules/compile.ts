@@ -24,6 +24,9 @@ const REASONS: Array<[RegExp, Reason]> = [
   [/\bno fraud reason\b/i, 'NONE'],
 ];
 
+// The desk's outcome words take an object ("approve it", "hold it for the analysts", "decline it"); a bare
+// "hold" may be a plain verb ("if all of these hold: …"), so it is used only when no outcome form exists.
+const OUTCOME_DECISION_RE = /\b(approve|hold|decline)\s+(?:it|this|the (?:payment|transaction|transfer|event|request))\b(?:\s+for (?:the )?analysts?(?: to review)?)?/gi;
 const DECISION_RE = /\b(approve[sd]?|approving|approval|hold|holds|holding|held|decline[sd]?|declining)\b(?:\s+(?:it|this|the (?:payment|transaction|transfer|event|request)))?(?:\s+for (?:the )?analysts?(?: to review)?)?/gi;
 const REASON_RE = /\b(?:(?:as|for|under|citing|with the reason|with reason)\s+(?:an?\s+)?(?:account takeover|mule activity|social engineering scam|card testing|dormant reactivation)|with no fraud reason)\b/gi;
 const FREEZE_RE = /\b(?:freez(?:e|es|ing) (?:the|this|their|its|the customer'?s?|the sender'?s?|the paying) (?:own )?account|(?:the|their|this) (?:customer'?s? )?account (?:should be |is |gets |will be |must be )?frozen)\b/gi;
@@ -43,8 +46,12 @@ function toDecision(word: string): Decision {
 
 /** Protect quoted literals and value lists so their contents are never parsed as structure. */
 function protect(text: string, lit: Literals): string {
-  let s = text.normalize('NFC').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  let s = text.normalize('NFC').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'");
+  // Quoted values first: their case, spacing and Bangla are kept exactly (RL §1.7 "Open text values").
   s = s.replace(/"([^"]*)"/g, (_m, inner: string) => `__Q${lit.quoted.push(inner) - 1}__`);
+  s = s.replace(/\s+/g, ' ').trim();
+  // Keyword-table wording that contains "or" is one noun, never two conditions.
+  s = s.replace(/\bcity or district\b/gi, 'city_or_district');
   // "X or more" / "X or less" are comparators, never list separators.
   s = s.replace(/\bor (more|less|fewer|greater|higher|lower|above|below|older|younger|over)\b/gi, 'or_$1');
   s = s.replace(/\bmissing or null\b/gi, 'missing_or_null');
@@ -58,7 +65,7 @@ function protect(text: string, lit: Literals): string {
   s = s.replace(/\bcontains any of an empty list(?: of values)?,?(?: which is (?:never|always) true)?/gi, () => `contains_any_of __L${lit.lists.push([]) - 1}__`);
   s = s.replace(/\bcontains any of (?:these|the following)(?: values| strings| words)?,?\s*(?:ignoring case|case-insensitively|regardless of case)?\s*:?/gi, 'contains_any_of ');
   // Value lists after "one of" / "none of" / contains_any: join their items into one __L token.
-  const ITEM = String.raw`(?:the string __Q\d+__|the number -?\d+|__Q\d+__|\d+-\d+|60\+|-?\d+|true|false|null|[A-Z][A-Z0-9_+\-]*|${PLAIN_ENUM_ITEM}\b)`;
+  const ITEM = String.raw`(?:the string __Q\d+__|the number -?\d+|__Q\d+__|\d+-\d+|60\+|-?\d+|true|false|null|${PLAIN_ENUM_ITEM}\b|[A-Z][A-Z0-9_+\-]*)`;
   const LIST = new RegExp(String.raw`(\b(?:one of|none of|contains_any_of)(?: these| the following)?(?: values)?:?\s*)(${ITEM}(?:(?:\s*,\s*(?:and |or )?|\s+(?:and|or)\s+)${ITEM})*)`, 'g');
   s = s.replace(LIST, (_m, head: string, items: string) => {
     const values = items.split(/\s*,\s*(?:and |or )?|\s+(?:and|or)\s+/).map((it) => {
@@ -95,7 +102,9 @@ function hasContent(s: string): boolean {
 
 /** Splits outcome words from the condition text. */
 function splitOutcome(text: string): { condition: string; then: RuleOutcome; stop: boolean } {
-  const decisions = [...text.matchAll(DECISION_RE)];
+  const decisionRe = OUTCOME_DECISION_RE.test(text) ? OUTCOME_DECISION_RE : DECISION_RE;
+  OUTCOME_DECISION_RE.lastIndex = 0;
+  const decisions = [...text.matchAll(decisionRe)];
   if (decisions.length === 0) throw new CompileError(`no decision in: ${text}`);
   const decision = toDecision(decisions[0]![1]!);
   const reasons = REASONS.filter(([re]) => re.test(text)).map(([, r]) => r);
@@ -104,7 +113,7 @@ function splitOutcome(text: string): { condition: string; then: RuleOutcome; sto
   const stop = new RegExp(STOP_RE.source, 'i').test(text);
 
   let rest = text;
-  for (const re of [STOP_RE, CONTINUE_RE, FREEZE_RE, REASON_RE, DECISION_RE]) rest = rest.replace(re, MARK);
+  for (const re of [STOP_RE, CONTINUE_RE, FREEZE_RE, REASON_RE, decisionRe]) rest = rest.replace(re, MARK);
   // Keep the fragments that still hold condition content; drop glue-only sentences.
   const fragments = rest.split(MARK)
     .flatMap((f) => f.split(/(?<=\.)\s+|^\.\s*/))

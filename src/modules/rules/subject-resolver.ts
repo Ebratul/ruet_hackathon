@@ -148,6 +148,15 @@ function resolveFeature(t: string, amount: AmountFilter | null): string | null {
 
 /** Cue table for built-in facts and event fields, tried in order (first hit wins). */
 const CUES: Array<[RegExp, string | ((v: unknown, t: string) => string)]> = [
+  // Event fields named by their keyword-table meaning (RL §2 "Event fields").
+  [/\blog ?in (?:worked|succeeded|was successful)|whether the login/, 'event.success'],
+  [/\bverdict\b/, (_v, t) => (/\bseq\b|earlier event/.test(t) ? 'event.ref_seq' : 'event.verdict')],
+  [/seq of the earlier event|earlier event'?s? seq/, 'event.ref_seq'],
+  [/device before the change|old device/, 'event.old_device_id'],
+  [/device after the change/, 'event.new_device_id'],
+  [/(?:saved payee|beneficiary)'?s? bank/, 'event.beneficiary.bank'],
+  [/(?:saved payee|beneficiary)'?s? name/, 'event.beneficiary.name'],
+  [/account saved as a payee|(?:saved payee|beneficiary)'?s? account/, 'event.beneficiary.account_id'],
   [/beneficiar|saved .* as a payee|added .* as a payee/, 'counterparty.mins_since_beneficiary_add'],
   [/first[- ]seen date|date .* first (paid|seen)/, 'event.counterparty.first_seen'],
   [/first[- ](paid|sent|seen)|days ago .* (paid|payee)|(paid|payee) .* days ago/, 'counterparty.first_seen_days'],

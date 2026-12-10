@@ -1,7 +1,7 @@
 // One condition leaf: "<subject> <comparator> <value>" in the desk's words (RL §1.7).
 import { AGE_BANDS } from '../../config/constants.js';
 import type { Condition, Operator } from './types.js';
-import { plainEnum } from './enum-words.js';
+import { PLAIN_ENUM_ITEM, plainEnum } from './enum-words.js';
 import { factKind } from './fact-kind.js';
 import { predicateValue, resolvePredicate, resolveSubject, UNKNOWN_PREFIX, type AmountFilter } from './subject-resolver.js';
 
@@ -111,6 +111,9 @@ function ageBand(clause: string): Parsed | null {
   return null;
 }
 
+/** Fields whose values are published enums, so a plain word can name the value. */
+const ENUM_FACTS: ReadonlySet<string> = new Set(['event.verdict', 'event.type', 'event.rail', 'event.entry_mode', 'event.customer.segment']);
+
 const ORDERING: ReadonlySet<Operator> = new Set<Operator>(['gt', 'gte', 'lt', 'lte']);
 
 function leaf(subject: string, op: Operator, value: unknown, amount: AmountFilter | null): Parsed {
@@ -119,7 +122,11 @@ function leaf(subject: string, op: Operator, value: unknown, amount: AmountFilte
   // "at least 2" on a text or yes/no fact is a misparse (e.g. two clauses glued together): the parser
   // should prefer any honest split. A lone deliberate mismatch still compiles (the leaf is then false).
   const kind = factKind(fact);
-  if (ORDERING.has(op) && (kind === 'string' || kind === 'boolean')) cost += 10;
+  if (ORDERING.has(op) && (kind === 'string' || kind === 'boolean')) {
+    // An ordering on a text/yes-no field names something the table does not define ("the device's reputation
+    // score is less than 20"): the leaf reads an undefined (missing) fact, as RL §1.6 item 5 says.
+    return { cond: { fact: `${UNKNOWN_PREFIX}${subject.trim().toLowerCase()}`, op, value }, cost: cost + 10 };
+  }
   return { cond: { fact, op, value }, cost };
 }
 
@@ -184,7 +191,7 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
   }
 
   // Equality: "<subject> is/equals <literal>" with the literal at the end.
-  if ((m = /^(.*?)\s+(?:is equal to|equals|is|are|was|were)\s+((?:the (?:string|number|boolean|value)\s+)?(?:__Q\d+__|__L\d+__|-?\d+|true|false|null|[A-Z][A-Z0-9_+\-]*))$/.exec(clause))) {
+  if ((m = /^(.*?)\s+(?:is equal to|equals|is|are|was|were)\s+((?:the (?:string|number|boolean|value)\s+)?(?:__Q\d+__|__L\d+__|-?\d+(?:\s+(?:[Tt]aka|[Tt]k|minutes?|days?|hours?))?|true|false|null|[A-Z][A-Z0-9_+\-]*))$/.exec(clause))) {
     const v = parseValue(m[2]!, lit);
     if (v.ok) return leaf(m[1]!, 'eq', v.v, null);
   }
@@ -192,6 +199,15 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
   if ((m = /^(.*\S)\s+(__Q\d+__)$/.exec(clause))) {
     const v = parseValue(m[2]!, lit);
     if (v.ok) return leaf(m[1]!, 'eq', v.v, null);
+  }
+
+  // "<enum field> is <plain word>": "the analysts' verdict is legit", "the rail is internal".
+  if ((m = new RegExp(String.raw`^(.*?)\s+(?:is equal to|equals|is|was)\s+(?:an? )?(${PLAIN_ENUM_ITEM})$`, 'i').exec(clause))) {
+    const v = plainEnum(m[2]!);
+    if (v !== undefined) {
+      const fact = resolveSubject(m[1]!, v, null);
+      if (ENUM_FACTS.has(fact)) return { cond: { fact, op: 'eq', value: v }, cost: 0 };
+    }
   }
 
   const en = enumPredicate(clause);
