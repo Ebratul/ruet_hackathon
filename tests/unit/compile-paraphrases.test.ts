@@ -384,3 +384,18 @@ describe('compile — paraphrases', () => {
     });
   });
 });
+
+describe('compile — nested groups inside one spoken list', () => {
+  const leaf = (w: number, n: number) => `the number of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the ${w} minutes before this one is ${n} or more`;
+  const c = (w: number, n: number) => ({ fact: `f.out_count_${w}m`, op: 'gte', value: n });
+  it('either / it is not the case that both / any one of these do not swallow their siblings', () => {
+    const text = `Decline it as mule activity when all of these: ${leaf(15, 1)}, either ${leaf(20, 2)} or ${leaf(25, 3)}, it is not the case that both ${leaf(30, 4)} and ${leaf(10, 5)}, any one of these: ${leaf(15, 6)}, ${leaf(20, 7)}, or ${leaf(25, 8)}, and the memo contains any of these, ignoring case: "a", "b", "c". Keep checking the rest.`;
+    expect(compileRule({ id: 'N', priority: 1, enabled: true, text }).when).toEqual({ all: [
+      c(15, 1),
+      { any: [c(20, 2), c(25, 3)] },
+      { not: { all: [c(30, 4), c(10, 5)] } },
+      { any: [c(15, 6), c(20, 7), c(25, 8)] },
+      { fact: 'event.memo', op: 'contains_any', value: ['a', 'b', 'c'] },
+    ] });
+  });
+});

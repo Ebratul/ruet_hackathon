@@ -73,9 +73,11 @@ export class ConditionParser {
       if (l) options.push(l);
     }
     if (/^either\s+/i.test(t)) {
-      const l = this.list(t.replace(/^either\s+/i, ''), 'or', depth, 2);
+      const l = this.list(t.replace(/^either\s+/i, ''), 'or', depth, 2, 2);
       if (l) options.push(l);
     }
+    const explicitGroup = NOT_INTRO.test(t) || ALL_INTRO.test(t) || ANY_INTRO.test(t) || /^(?:both|either)\s+/i.test(t);
+    if (explicitGroup && options.length === 0) return null; // a group marker is never a leaf: reject this split
     if (options.length === 0) {
       // Lists first: on equal cost a split into several leaves beats one leaf swallowing two facts.
       for (const kind of ['and', 'or'] as const) {
@@ -131,7 +133,8 @@ export class ConditionParser {
     let result: Parsed | null = null;
     for (let c = min; c <= cap; c += 1) {
       const r = solve(0, c);
-      if (r && (result === null || r.cost < result.cost)) {
+      // On equal cost prefer more items at this level, so a nested group never swallows its siblings.
+      if (r && (result === null || r.cost <= result.cost)) {
         result = { cond: kind === 'and' ? { all: r.items } : { any: r.items }, cost: r.cost };
       }
     }
