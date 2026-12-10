@@ -55,9 +55,9 @@ describe('runRuleset — order, stop, severity, default', () => {
     const r = runRuleset({ ...rs([]), default: { decision: 'HOLD', reason: 'MULE_ACTIVITY' } }, () => undefined);
     expect(r).toEqual({ decision: 'HOLD', reasonCodes: ['MULE_ACTIVITY'], matchedRules: [], freeze: false });
   });
-  it('most severe wins, reasons in order, de-duplicated', () => {
+  it('most severe wins; reasons only from rules with the winning decision', () => {
     const r = runRuleset(rs([rule('A', 'HOLD', 'ACCOUNT_TAKEOVER', false), rule('B', 'DECLINE', 'MULE_ACTIVITY', false), rule('C', 'HOLD', 'ACCOUNT_TAKEOVER', false)]), () => undefined);
-    expect(r).toEqual({ decision: 'DECLINE', reasonCodes: ['ACCOUNT_TAKEOVER', 'MULE_ACTIVITY'], matchedRules: ['A', 'B', 'C'], freeze: false });
+    expect(r).toEqual({ decision: 'DECLINE', reasonCodes: ['MULE_ACTIVITY'], matchedRules: ['A', 'B', 'C'], freeze: false });
   });
   it('stop ends evaluation; NONE dropped next to a fraud code', () => {
     const r = runRuleset(rs([rule('A', 'APPROVE', 'NONE', false), rule('B', 'HOLD', 'CARD_TESTING', true), rule('C', 'DECLINE', 'MULE_ACTIVITY', false, true)]), () => undefined);

@@ -42,17 +42,17 @@ export function evalCondition(c: Condition, facts: FactLookup): boolean {
   return evalLeaf(facts(c.fact), c.op, c.value);
 }
 
-/** Runs enabled rules in order; AMBIGUITY A1/A2: most severe decision wins, reasons in order. */
+/** Runs enabled rules in order; AMBIGUITY A1/A2: most severe decision wins (DECLINE > HOLD > APPROVE); reasons only from rules with the winning decision, in order. */
 export function runRuleset(rs: CompiledRuleset, facts: FactLookup): EngineResult {
   const matched: string[] = [];
-  const reasons: string[] = [];
+  const hits: { decision: Decision; reason: string }[] = [];
   let decision: Decision | null = null;
   let freeze = false;
   const declineFreezes: boolean[] = [];
   for (const rule of rs.rules) {
     if (!evalCondition(rule.when, facts)) continue;
     matched.push(rule.id);
-    if (!reasons.includes(rule.then.reason)) reasons.push(rule.then.reason);
+    hits.push({ decision: rule.then.decision, reason: rule.then.reason });
     if (decision === null || DECISION_SEVERITY[rule.then.decision] > DECISION_SEVERITY[decision]) {
       decision = rule.then.decision;
     }
@@ -63,6 +63,9 @@ export function runRuleset(rs: CompiledRuleset, facts: FactLookup): EngineResult
     return { decision: rs.default.decision, reasonCodes: [rs.default.reason], matchedRules: [], freeze: false };
   }
   if (decision === 'DECLINE') freeze = declineFreezes.some(Boolean);
+  // Organiser clarification (10 Dec): reasons only from matched rules whose decision is the winning one.
+  const reasons: string[] = [];
+  for (const h of hits) if (h.decision === decision && !reasons.includes(h.reason)) reasons.push(h.reason);
   const fraud = reasons.filter((r) => r !== 'NONE');
   return { decision, reasonCodes: fraud.length > 0 ? fraud : ['NONE'], matchedRules: matched, freeze };
 }
