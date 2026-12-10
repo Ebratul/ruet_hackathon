@@ -8,7 +8,7 @@ Night Watch is one HTTPS service. For every event of a simulated banking night i
 3. compiles the risk desk's **spoken-English rules** into exact condition trees and evaluates them.
 4. returns the one correct JSON response synchronously.
 
-**Base URL:** _to be filled in after deployment_
+**Base URL:** https://nightwatch.82-112-237-249.sslip.io (`GET /health`, `POST /decide`)
 
 ## Endpoints
 
