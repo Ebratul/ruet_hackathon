@@ -40,6 +40,8 @@ function toDecision(word: string): Decision {
 function protect(text: string, lit: Literals): string {
   let s = text.normalize('NFC').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'");
   s = s.replace(/"([^"]*)"/g, (_m, inner: string) => `__Q${lit.quoted.push(inner) - 1}__`);
+  // "X or more" / "X or less" are comparators, never list separators.
+  s = s.replace(/\bor (more|less|fewer|greater|higher|lower|above|below|older|younger)\b/gi, 'or_$1');
   // Parenthetical asides never split a condition: neutralise their separators.
   s = s.replace(/\(([^)]*)\)/g, (_m, inner: string) => `(${inner.replace(/,/g, ' ').replace(/\s+(and|or)\s+/gi, ' / ')})`);
   // Explicit empty lists and empty groups (RL §1.7 "Lists").

@@ -77,12 +77,14 @@ export class ConditionParser {
       if (l) options.push(l);
     }
     if (options.length === 0) {
-      const leaf = parseLeaf(t, this.lit);
-      if (leaf) options.push(leaf);
+      // Lists first: on equal cost a split into several leaves beats one leaf swallowing two facts.
       for (const kind of ['and', 'or'] as const) {
         const l = this.list(t, kind, depth, 2, Infinity, true);
         if (l) options.push(l);
       }
+      const leaf = parseLeaf(t, this.lit);
+      // A leaf spanning an unsplit "and"/"or" is suspicious: it must beat any real split clearly.
+      if (leaf) options.push(/\s(?:and|or)\s/i.test(t) ? { ...leaf, cost: leaf.cost + 2 } : leaf);
     }
     if (options.length === 0) {
       // Unparseable clause: an undefined fact (missing ⇒ false; a surrounding not makes it true).

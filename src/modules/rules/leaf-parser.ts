@@ -1,7 +1,7 @@
 // One condition leaf: "<subject> <comparator> <value>" in the desk's words (RL §1.7).
 import { AGE_BANDS } from '../../config/constants.js';
 import type { Condition, Operator } from './types.js';
-import { resolvePredicate, resolveSubject, UNKNOWN_PREFIX, type AmountFilter } from './subject-resolver.js';
+import { predicateValue, resolvePredicate, resolveSubject, UNKNOWN_PREFIX, type AmountFilter } from './subject-resolver.js';
 
 export interface Parsed {
   cond: Condition;
@@ -28,8 +28,8 @@ const NUMERIC: NumericPattern[] = [
   { re: new RegExp(String.raw`\bat most ${NUM}`, 'i'), op: 'lte' },
   { re: new RegExp(String.raw`\b(?:more|greater|higher|larger|bigger) than ${NUM}`, 'i'), op: 'gt' },
   { re: new RegExp(String.raw`\b(?:less|fewer|lower|smaller) than ${NUM}`, 'i'), op: 'lt' },
-  { re: new RegExp(String.raw`${NUM}${UNIT}\s+or (?:more|greater|higher|above)\b`, 'i'), op: 'gte' },
-  { re: new RegExp(String.raw`${NUM}${UNIT}\s+or (?:less|fewer|lower|below)\b`, 'i'), op: 'lte' },
+  { re: new RegExp(String.raw`${NUM}${UNIT}\s+or[ _](?:more|greater|higher|above)\b`, 'i'), op: 'gte' },
+  { re: new RegExp(String.raw`${NUM}${UNIT}\s+or[ _](?:less|fewer|lower|below)\b`, 'i'), op: 'lte' },
 ];
 
 interface NumericHit { op: Operator; n: number; index: number; text: string }
@@ -52,7 +52,7 @@ function numericHits(s: string): NumericHit[] {
 function stripHit(s: string, h: NumericHit): string {
   const units = h.text
     .replace(/-?\d+/, ' ')
-    .replace(/\b(no more than|no fewer than|at least|at most|(more|greater|higher|larger|bigger|less|fewer|lower|smaller) than|or (more|greater|higher|above|less|fewer|lower|below))\b/gi, ' ');
+    .replace(/\b(no more than|no fewer than|at least|at most|(more|greater|higher|larger|bigger|less|fewer|lower|smaller) than|or[ _](more|greater|higher|above|less|fewer|lower|below))\b/gi, ' ');
   return `${s.slice(0, h.index)} ${units} ${s.slice(h.index + h.text.length)}`;
 }
 
@@ -101,7 +101,7 @@ function ageBand(clause: string): Parsed | null {
     const band = `${range[1]}-${range[2]}`;
     if ((AGE_BANDS as readonly string[]).includes(band)) return { cond: { fact: 'event.customer.age_band', op: 'eq', value: band } , cost: 0 };
   }
-  if (/\b60\b.*(or more|or older|\+|and over|and above)|60\+|at least 60/i.test(clause)) {
+  if (/\b60\b.*(or[ _]more|or[ _]older|\+|and over|and above)|60\+|at least 60/i.test(clause)) {
     return { cond: { fact: 'event.customer.age_band', op: 'eq', value: '60+' }, cost: 0 };
   }
   return null;
@@ -155,7 +155,7 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
     }
     const h = cmp[0]!;
     let subject = stripHit(clause, h);
-    if (filter !== null) subject = subject.replace(/\b(?:of|worth|for|amounting to)\s+(?:at least |no more than |at most )?-?\d+(?:\s+taka)?(?:\s+or (?:more|less))?/i, ' ');
+    if (filter !== null) subject = subject.replace(/\b(?:of|worth|for|amounting to)\s+(?:at least |no more than |at most )?-?\d+(?:\s+taka)?(?:\s+or[ _](?:more|less))?/i, ' ');
     subject = subject.replace(/\s+(?:is|are|was|were|equals|reached|reaches|comes to)\s*$/i, '');
     return leaf(subject, h.op, h.n, filter);
   }
@@ -174,6 +174,6 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
     return { cond: { fact: 'event.type', op: 'eq', value: type }, cost: 0 };
   }
   const pred = resolvePredicate(clause);
-  if (pred) return { cond: { fact: pred, op: 'eq', value: true }, cost: 0 };
+  if (pred) return { cond: { fact: pred, op: 'eq', value: predicateValue(pred, clause) }, cost: 0 };
   return null;
 }

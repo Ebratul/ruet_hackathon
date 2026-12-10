@@ -160,6 +160,7 @@ const CUES: Array<[RegExp, string | ((v: unknown) => string)]> = [
   [/entry mode|how the card was used|online|point of sale/, 'event.entry_mode'],
   [/\brail\b|sent (by|over|via|through|on)|goes (by|over|via)/, 'event.rail'],
   [/\bmemo\b|\bnote\b/, 'event.memo'],
+  [/\bmethod\b|how .* reset/, 'event.method'],
   [/\bagent\b/, 'event.agent_id'],
   [/payee'?s? bank|bank of the payee|receiving bank/, 'event.counterparty.bank'],
   [/payee'?s? name|name of the payee/, 'event.counterparty.name'],
@@ -197,4 +198,10 @@ export function resolvePredicate(clause: string): string | null {
   if (/confirmed|fraudster|known fraud/.test(t)) return 'counterparty.confirmed_fraud';
   if (/home|usual (city|district|place|location)/.test(t)) return 'txn.geo_is_home';
   return null;
+}
+
+/** A predicate said in the negative ("away from home") compares with false. */
+export function predicateValue(fact: string, clause: string): boolean {
+  if (fact === 'txn.geo_is_home') return !/other than|\bnot\b|n't\b|outside|away from|elsewhere/i.test(clause);
+  return true;
 }
