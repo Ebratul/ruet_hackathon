@@ -4,6 +4,7 @@
 import type { Condition } from './types.js';
 import { parseLeaf, type Literals, type Parsed } from './leaf-parser.js';
 import { UNKNOWN_PREFIX } from './subject-resolver.js';
+import { CompileError } from './compile-error.js';
 
 const SEP = /(\s*,\s*(?:and|or)\s+|\s*;\s*(?:and|or)?\s*|\s*,\s*|\s+and\s+|\s+or\s+)/gi;
 const UNPARSEABLE_COST = 10;
@@ -13,6 +14,15 @@ const ALL_INTRO = /^(?:all (?:of )?(?:these|the following)(?: (?:conditions|thin
 const ANY_INTRO = /^(?:any (?:one )?of (?:these|the following)(?: (?:conditions|things))?(?: (?:holds|is true|applies|is met))?|at least one of (?:these|the following)(?: (?:conditions|things))?(?: (?:holds|is true|applies|is met))?|one or more of these)\s*:\s*/i;
 const NOT_INTRO = /^it is not the case that\s+/i;
 const ITEM_GLUE = /^(?:(?:and|also|plus|as well as|then)\s+|on top of (?:both of |all of |each of )?(?:those|that|these|this|them)(?: two| three)?,?\s+|in addition,?\s+|additionally,?\s+)+/i;
+
+/**
+ * Deterministic work limit shared by every rule of one ruleset (≈ 1 µs per step): a pathological text is
+ * dropped instead of blocking the server past the 8 s limit, and the same text always gets the same result.
+ */
+export interface CompileBudget { steps: number }
+export function newBudget(): CompileBudget {
+  return { steps: 4_000_000 };
+}
 
 interface Piece { text: string; connector: 'and' | 'or' | 'comma' | 'none' }
 
@@ -37,10 +47,15 @@ function connectorOf(sep: string): Piece['connector'] {
 
 export class ConditionParser {
   private memo = new Map<string, Parsed | null>();
+  private tick(): void {
+    this.budget.steps -= 1;
+    if (this.budget.steps < 0) throw new CompileError('condition too complex to compile');
+  }
 
-  constructor(private readonly lit: Literals) {}
+  constructor(private readonly lit: Literals, private readonly budget: CompileBudget = newBudget()) {}
 
   parse(text: string, depth = 0): Parsed | null {
+    this.tick();
     const t = cleanItem(text);
     const key = `${depth > MAX_DEPTH ? 'X' : ''}${t}`;
     if (this.memo.has(key)) return this.memo.get(key)!;
@@ -117,6 +132,7 @@ export class ConditionParser {
         out = p ? { items: [p.cond], cost: p.cost } : null;
       } else {
         for (let j = i; j < n - 1; j += 1) {
+          this.tick();
           const conn = connectorOf(seps[j]!);
           if (conn !== 'comma' && conn !== kind) continue;
           const head = this.parse(joined(i, j), depth + 1);

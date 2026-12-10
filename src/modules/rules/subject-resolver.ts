@@ -66,7 +66,7 @@ function aggregate(t: string): Aggregate {
   if (has(t, /\b(different|distinct|unique|separate)\b/)) return 'distinct';
   if (has(t, /\b(largest|biggest|highest|maximum|max|single largest)\b/)) return 'max';
   if (has(t, /\b(total|sum|combined|altogether|add(s|ed)? up)\b/)) return 'sum';
-  if (has(t, /\b(memo|note|method|way|new device)\b/) && has(t, /\b(latest|last|most recent|previous)\b/)) return 'latest';
+  if (has(t, /\b(memo|note|method|way|new device)\b|moved .* to|switched .* to|changed .* to/) && has(t, /\b(latest|last|most recent|previous)\b/)) return 'latest';
   return 'count';
 }
 
@@ -81,7 +81,7 @@ function distinctField(t: string): string | undefined {
 function latestField(t: string): string | undefined {
   if (has(t, /\bmemo|\bnote\b/)) return 'memo';
   if (has(t, /\bmethod\b|\bway\b|\bhow\b/)) return 'method';
-  if (has(t, /new device/)) return 'new_device_id';
+  if (has(t, /new device|moved .* to|switched .* to|changed .* to/)) return 'new_device_id';
   return undefined;
 }
 
@@ -103,15 +103,23 @@ function windowMinutes(t: string): number | null {
   return m === null ? null : Number(m[1]);
 }
 
+const CURRENT = String.raw`(?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|login)`;
+const EXCLUDES_CURRENT = new RegExp(String.raw`\b(?:not|without|excluding|leaving out|leaving aside|apart from|except(?: for)?) (?:counting |including )?${CURRENT}|${CURRENT} (?:is |being )?(?:not counted|not included|excluded|does not count|doesn't count)`);
+const INCLUDES_CURRENT = new RegExp(String.raw`${CURRENT} (?:is |being )?(?:also |too )?(?:counted|counting|included|counts)|with ${CURRENT} (?:counted|included)`);
+
 function includesCurrent(t: string): boolean {
+  if (EXCLUDES_CURRENT.test(t)) return false;
+  if (INCLUDES_CURRENT.test(t)) return true;
   return has(t, /including (this|the current) (one|event|payment|transfer|cash-?out|transaction)|(this|the current) (one|event|payment|transfer|cash-?out|transaction) (included|too|also counts|counts too|as well)|counting (this|the current) (one|event|payment|transfer|cash-?out|transaction)|together with (this|the current)|plus (this|the current)|as well as (this|the current)/);
 }
 
 function looksLikeFeature(t: string): boolean {
+  // Every feature window is in minutes; "days since …" without a window is a customer field.
+  if (windowMinutes(t) === null && has(t, /\bdays?\b/)) return false;
   return windowMinutes(t) !== null
     || has(t, /minutes? ago|minutes? since|minutes? (have|has) (passed|gone by|elapsed)/)
     || has(t, /\b(number of|how many|times|count of|different|distinct|largest|biggest|highest|maximum|total|sum of)\b/)
-    || (has(t, /\b(latest|last|most recent|previous)\b/) && has(t, /\b(memo|note|method|new device)\b/));
+    || (has(t, /\b(latest|last|most recent|previous)\b/) && has(t, /\b(memo|note|method|new device)\b|moved .* to|switched .* to|changed .* to/));
 }
 
 function resolveFeature(t: string, amount: AmountFilter | null): string | null {
@@ -139,14 +147,16 @@ function resolveFeature(t: string, amount: AmountFilter | null): string | null {
 }
 
 /** Cue table for built-in facts and event fields, tried in order (first hit wins). */
-const CUES: Array<[RegExp, string | ((v: unknown) => string)]> = [
+const CUES: Array<[RegExp, string | ((v: unknown, t: string) => string)]> = [
   [/beneficiar|saved .* as a payee|added .* as a payee/, 'counterparty.mins_since_beneficiary_add'],
-  [/first (paid|sent|seen)|days ago .* (paid|payee)|(paid|payee) .* days ago/, 'counterparty.first_seen_days'],
+  [/first[- ]seen date|date .* first (paid|seen)/, 'event.counterparty.first_seen'],
+  [/first[- ](paid|sent|seen)|days ago .* (paid|payee)|(paid|payee) .* days ago/, 'counterparty.first_seen_days'],
   [/confirmed|fraudster|known fraud/, 'counterparty.confirmed_fraud'],
   [/never paid|not paid .* before|new payee|first[- ]time payee|payee is new|paying for the first time/, 'counterparty.is_new'],
   [/per ?cent|%|percentage/, 'txn.amount_pct_of_monthly_avg'],
   [/\bhour\b|o'clock/, 'txn.hour'],
-  [/home|usual (city|district|place|location)/, (v) => (typeof v === 'string' ? 'event.customer.home_geo' : 'txn.geo_is_home')],
+  // "made in the home city" is the yes/no fact; "the customer's home city" alone is the text field.
+  [/home|usual (city|district|place|location)/, (v, t) => (/\b(made|happened|took place|done|sent|paid|whether|was in|is in)\b/.test(t) || typeof v !== 'string' ? 'txn.geo_is_home' : 'event.customer.home_geo')],
   [/balance|could still spend|available (money|funds)/, 'account.balance'],
   [/average monthly|monthly average|avg monthly/, 'event.customer.avg_monthly_out'],
   [/account (was )?opened|account age|age of the account|account is .* days old|days since .* opened/, 'event.customer.account_age_days'],
@@ -165,6 +175,8 @@ const CUES: Array<[RegExp, string | ((v: unknown) => string)]> = [
   [/payee'?s? bank|bank of the payee|receiving bank/, 'event.counterparty.bank'],
   [/payee'?s? name|name of the payee/, 'event.counterparty.name'],
   [/payee'?s? account|payee account/, 'event.counterparty.account_id'],
+  [/own account|customer'?s? account|sending account|account (?:the money|it|the payment|the transfer) (?:is |was )?(?:taken|comes?|came|sent|paid|debited|made) from|account (?:being )?debited|^(?:the )?account(?: id)?$/, 'event.account_id'],
+  [/^(?:the )?customer(?:'?s? id)?$|customer id|id of the customer/, 'event.customer.id'],
   [/\bcard\b/, 'event.card_id'],
   [/\bdevice\b|\bphone\b/, 'event.device_id'],
   [/source country|remittance .* from|came from|sent from abroad/, 'event.source_country'],
@@ -186,7 +198,7 @@ export function resolveSubject(subject: string, value: unknown, amount: AmountFi
   }
   if (looksLikeFeature(t)) return resolveFeature(t, amount) ?? `${UNKNOWN_PREFIX}${t}`;
   for (const [re, kw] of CUES) {
-    if (re.test(t)) return typeof kw === 'string' ? kw : kw(value);
+    if (re.test(t)) return typeof kw === 'string' ? kw : kw(value, t);
   }
   return `${UNKNOWN_PREFIX}${t}`;
 }
@@ -202,6 +214,6 @@ export function resolvePredicate(clause: string): string | null {
 
 /** A predicate said in the negative ("away from home") compares with false. */
 export function predicateValue(fact: string, clause: string): boolean {
-  if (fact === 'txn.geo_is_home') return !/other than|\bnot\b|n't\b|outside|away from|elsewhere/i.test(clause);
+  if (fact === 'txn.geo_is_home') return !/other than|\bnot\b|n't\b|outside|away from|elsewhere|different|another/i.test(clause);
   return true;
 }

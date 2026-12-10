@@ -1,6 +1,8 @@
 // One condition leaf: "<subject> <comparator> <value>" in the desk's words (RL §1.7).
 import { AGE_BANDS } from '../../config/constants.js';
 import type { Condition, Operator } from './types.js';
+import { plainEnum } from './enum-words.js';
+import { factKind } from './fact-kind.js';
 import { predicateValue, resolvePredicate, resolveSubject, UNKNOWN_PREFIX, type AmountFilter } from './subject-resolver.js';
 
 export interface Parsed {
@@ -56,7 +58,7 @@ function stripHit(s: string, h: NumericHit): string {
   return `${s.slice(0, h.index)} ${units} ${s.slice(h.index + h.text.length)}`;
 }
 
-const AMOUNT_FILTER_PREFIX = /\b(?:of|worth|for|amounting to|each of)\s*$/i;
+const AMOUNT_FILTER_PREFIX = /\b(?:of|worth|for|amounting to|each of|(?:whose|with an?|with|where the|each with an?|that had an?|having an?) amounts? (?:is|was|were|are|of)|each (?:for|of))\s*$/i;
 
 function parseValue(raw: string, lit: Literals): { ok: true; v: unknown } | { ok: false } {
   const s = raw.trim().replace(/[.,;]+$/, '').trim();
@@ -68,6 +70,8 @@ function parseValue(raw: string, lit: Literals): { ok: true; v: unknown } | { ok
   if (/^null$/i.test(s)) return { ok: true, v: null };
   if ((m = /^__L(\d+)__$/.exec(s))) return { ok: true, v: lit.lists[Number(m[1])] };
   if (/^[A-Z][A-Z0-9_+\-]*$/.test(s)) return { ok: true, v: s }; // published enum in caps, e.g. RTGS
+  const plain = plainEnum(s);
+  if (plain !== undefined) return { ok: true, v: plain };
   return { ok: false };
 }
 
@@ -95,7 +99,7 @@ function enumPredicate(clause: string): Parsed | null {
 }
 
 function ageBand(clause: string): Parsed | null {
-  if (!/\baged?\b|years old|age band/i.test(clause)) return null;
+  if (!/\baged?\b|years old|age band|or[ _]older|and older|\b60\+/i.test(clause)) return null;
   const range = /(\d+)\s*(?:-|to|through)\s*(\d+)/.exec(clause);
   if (range) {
     const band = `${range[1]}-${range[2]}`;
@@ -107,9 +111,16 @@ function ageBand(clause: string): Parsed | null {
   return null;
 }
 
+const ORDERING: ReadonlySet<Operator> = new Set<Operator>(['gt', 'gte', 'lt', 'lte']);
+
 function leaf(subject: string, op: Operator, value: unknown, amount: AmountFilter | null): Parsed {
   const fact = resolveSubject(subject, value, amount);
-  return { cond: { fact, op, value }, cost: fact.startsWith(UNKNOWN_PREFIX) ? 1 : 0 };
+  let cost = fact.startsWith(UNKNOWN_PREFIX) ? 1 : 0;
+  // "at least 2" on a text or yes/no fact is a misparse (e.g. two clauses glued together): the parser
+  // should prefer any honest split. A lone deliberate mismatch still compiles (the leaf is then false).
+  const kind = factKind(fact);
+  if (ORDERING.has(op) && (kind === 'string' || kind === 'boolean')) cost += 10;
+  return { cond: { fact, op, value }, cost };
 }
 
 /** Parse one clause into a leaf; null if it holds zero or several comparisons. */
@@ -118,7 +129,7 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
   if (clause === '') return null;
   let m: RegExpExecArray | null;
 
-  if ((m = /^(.*?)\s+(?:is|are|was|were)\s+(?:either\s+)?missing or null$/i.exec(clause))) {
+  if ((m = /^(.*?)\s+(?:is|are|was|were)\s+(?:either\s+)?missing[ _]or[ _]null$/i.exec(clause))) {
     return leaf(m[1]!, 'is_missing', null, null);
   }
   if ((m = /^(.*?)\s+contains_any_of\s+(.+)$/i.exec(clause))) {
@@ -154,10 +165,22 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
       cmp = hits.filter((h) => h !== f);
     }
     const h = cmp[0]!;
-    let subject = stripHit(clause, h);
-    if (filter !== null) subject = subject.replace(/\b(?:of|worth|for|amounting to)\s+(?:at least |no more than |at most )?-?\d+(?:\s+taka)?(?:\s+or[ _](?:more|less))?/i, ' ');
+    let base = clause;
+    const f = hits.find((x) => !cmp.includes(x));
+    if (f !== undefined) {
+      const pre = AMOUNT_FILTER_PREFIX.exec(clause.slice(0, f.index));
+      const from = pre === null ? f.index : pre.index;
+      const to = f.index + f.text.length;
+      base = clause.slice(0, from) + ' '.repeat(to - from) + clause.slice(to);
+    }
+    let subject = stripHit(base, h);
     subject = subject.replace(/\s+(?:is|are|was|were|equals|reached|reaches|comes to)\s*$/i, '');
     return leaf(subject, h.op, h.n, filter);
+  }
+
+  // "<subject> was 0 minutes ago": an exact minutes-since value.
+  if ((m = /^(.*?)\s+(?:was|happened|took place)\s+(-?\d+)\s+minutes?\s+ago$/i.exec(clause))) {
+    return leaf(`${m[1]!} minutes ago`, 'eq', Number(m[2]), null);
   }
 
   // Equality: "<subject> is/equals <literal>" with the literal at the end.
@@ -165,10 +188,15 @@ export function parseLeaf(clauseIn: string, lit: Literals): Parsed | null {
     const v = parseValue(m[2]!, lit);
     if (v.ok) return leaf(m[1]!, 'eq', v.v, null);
   }
+  // A quoted value right after a place or kind word: "was made from "Chittagong"", "the bill is for "ELECTRICITY"".
+  if ((m = /^(.*\S)\s+(__Q\d+__)$/.exec(clause))) {
+    const v = parseValue(m[2]!, lit);
+    if (v.ok) return leaf(m[1]!, 'eq', v.v, null);
+  }
 
   const en = enumPredicate(clause);
   if (en) return en;
-  if (/^it'?s an? (transfer|mfs cash-?out|card payment|bill payment)$|^(?:the event|this) is an? (transfer|mfs cash-?out|card payment|bill payment)$/i.test(clause)) {
+  if (/^(?:it'?s|it is|this is|(?:the|this) (?:event|transaction|payment) is) an? (?:transfer|mfs cash-?out|cash-?out|card payment|card transaction|bill payment)$/i.test(clause)) {
     const word = clause.toLowerCase();
     const type = word.includes('transfer') ? 'TRANSFER' : word.includes('cash') ? 'MFS_CASHOUT' : word.includes('card') ? 'CARD_TXN' : 'BILL_PAY';
     return { cond: { fact: 'event.type', op: 'eq', value: type }, cost: 0 };
