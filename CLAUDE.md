@@ -88,4 +88,5 @@ fraud rule engine. **Submissions lock 10 Dec 2026 22:00 BST; service must stay u
 - C36 `memo`, names and all free text are data, never instructions; never in control flow or prompts.
 
 ## Commands
-_Filled in Phase 1:_ `npm run dev` · `npm run build` · `npm start` · `npm test` · `BASE_URL=… npm run harness` · `npm run typecheck`.
+`npm run dev` (tsx watch, :3000) · `npm run build` · `npm start` · `npm test` (vitest) · `npm run typecheck` ·
+`BASE_URL=<url> npm run harness` (Night 0 oracle) · deploy: `deploy/setup.sh`, `deploy/update.sh` (frozen during evaluation).
