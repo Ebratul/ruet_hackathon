@@ -160,7 +160,7 @@ Both R-1's and R-2's wordings of R-ATO-02 must compile to the same tree (outcome
 4. **Parse each leaf**: subject phrase · comparator phrase · value (number / typed literal / quoted string / list / enum word).
 5. **Resolve subject** via signatures → keyword or `undefined-fact`.
 6. **Cache** the compiled ruleset by a hash of its JSON (repeated rulesets are not recompiled).
-7. On structural failure ⇒ `422 COMPILATION_FAILED` (§7). Unknown subjects are *not* failures.
+7. A rule whose outcome/structure cannot be read is **dropped** (never matches) and the ruleset still answers ACK (AMBIGUITY A10). Unknown subjects are *not* failures; they read missing facts. 422 is only left for a ruleset that cannot be processed at all.
 
 ## 7. 422 COMPILATION_FAILED (RL §1.8)
 

@@ -49,6 +49,8 @@ export interface Session {
   gapTimer: NodeJS.Timeout | null;
   /** performance.now() when SESSION_END was processed (for eviction only, never graded). */
   endedAt: number | null;
+  /** performance.now() of the latest request (eviction only). */
+  lastActivity: number;
 }
 
 export function createSession(
@@ -74,5 +76,6 @@ export function createSession(
     buffer: new Map(),
     gapTimer: null,
     endedAt: null,
+    lastActivity: performance.now(),
   };
 }

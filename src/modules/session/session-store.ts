@@ -1,4 +1,4 @@
-import { SESSION_TTL_AFTER_END_MS } from '../../config/constants.js';
+import { SESSION_IDLE_TTL_MS, SESSION_TTL_AFTER_END_MS } from '../../config/constants.js';
 import type { Session } from './session.js';
 
 // C3: the only cross-request state; every value is one isolated night.
@@ -19,7 +19,9 @@ export function sessionCount(): number {
 /** Evict nights that ended long ago (AMBIGUITY A9). */
 export function evictEndedSessions(now: number): void {
   for (const [id, s] of sessions) {
-    if (s.endedAt !== null && now - s.endedAt > SESSION_TTL_AFTER_END_MS && s.buffer.size === 0) {
+    const ended = s.endedAt !== null && now - s.endedAt > SESSION_TTL_AFTER_END_MS;
+    const abandoned = now - s.lastActivity > SESSION_IDLE_TTL_MS;
+    if ((ended || abandoned) && s.buffer.size === 0) {
       sessions.delete(id);
     }
   }

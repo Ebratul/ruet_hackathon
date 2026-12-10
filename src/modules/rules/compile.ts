@@ -38,7 +38,7 @@ function toDecision(word: string): Decision {
 
 /** Protect quoted literals and value lists so their contents are never parsed as structure. */
 function protect(text: string, lit: Literals): string {
-  let s = text.normalize('NFC').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'");
+  let s = text.normalize('NFC').replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
   s = s.replace(/"([^"]*)"/g, (_m, inner: string) => `__Q${lit.quoted.push(inner) - 1}__`);
   // "X or more" / "X or less" are comparators, never list separators.
   s = s.replace(/\bor (more|less|fewer|greater|higher|lower|above|below|older|younger)\b/gi, 'or_$1');
@@ -151,7 +151,16 @@ export function compileRuleset(raw: Record<string, unknown>): CompiledRuleset {
   const rules = ((raw.rules ?? []) as RawRule[])
     .filter((r) => r.enabled === true)
     .sort((a, b) => a.priority - b.priority || compareCodepoints(a.id, b.id))
-    .map(compileRule);
+    .flatMap((r) => {
+      // AMBIGUITY A10: 422 is never the expected answer, so one unreadable rule is dropped (it never
+      // matches) instead of failing the whole ruleset.
+      try {
+        return [compileRule(r)];
+      } catch (err) {
+        console.warn(`[compile] rule ${r.id} dropped:`, (err as Error).message);
+        return [];
+      }
+    });
   const facts = new Set<string>();
   rules.forEach((r) => collectFacts(r.when, facts));
   const compiled: CompiledRuleset = { ...base, rules, factKeys: [...facts] };

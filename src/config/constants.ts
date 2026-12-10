@@ -31,3 +31,5 @@ export const ACK_BODY = '{"decision":"ACK","reason_codes":["NONE"],"matched_rule
 
 /** Keep a night's state this long after SESSION_END was processed (AMBIGUITY A9). */
 export const SESSION_TTL_AFTER_END_MS = 30 * 60 * 1000;
+/** Evict a night with no request for this long, even without SESSION_END (bounded memory over 48 h). */
+export const SESSION_IDLE_TTL_MS = 3 * 60 * 60 * 1000;

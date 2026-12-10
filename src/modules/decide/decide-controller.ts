@@ -29,6 +29,7 @@ export async function handleDecide(_req: Request, res: Response): Promise<void> 
     putSession(session);
   }
 
+  session.lastActivity = performance.now();
   const unknown = validateAgainstSession(session, event);
   if (unknown !== null) return send(res, unknown.status, errorBody(unknown.error));
 
