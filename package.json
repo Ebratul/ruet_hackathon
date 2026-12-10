@@ -1,0 +1,28 @@
+{
+  "name": "night-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Byte City Bank real-time fraud rule engine (RUET CSE Fest 2K27, Mission 01)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "harness": "tsx tests/harness/night0.ts"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
