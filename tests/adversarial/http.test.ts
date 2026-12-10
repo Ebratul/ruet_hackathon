@@ -57,6 +57,7 @@ describe('validation', () => {
     expect((await post(n.transfer(2, 1.5))).body).toEqual({ error: 'INVALID_FIELD' });
     expect((await post(n.transfer(2, 5, { rail: 'SWIFT' }))).body).toEqual({ error: 'INVALID_FIELD' });
     expect((await post({ ...n.transfer(2, 5), ts: '2026-12-10 22:40:00' })).body).toEqual({ error: 'INVALID_FIELD' });
+    expect((await post({ ...n.transfer(2, 5), received_at: '2026-12-10T22:31:59+06:00' })).body).toEqual({ error: 'INVALID_FIELD' }); // received before it happened
     expect((await post(n.transfer(2, 5, { amount: null }))).body).toEqual({ error: 'MISSING_FIELD' });
     expect((await post(n.transfer(2, 5, { account_id: 'A-404' }))).body).toEqual({ error: 'UNKNOWN_ACCOUNT' });
     expect((await post(n.transfer(2, 5, { rail: 'INTERNAL', counterparty: { account_id: 'A-404', bank: 'B', name: 'N', first_seen: null } }))).body).toEqual({ error: 'UNKNOWN_ACCOUNT' });

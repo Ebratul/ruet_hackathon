@@ -136,6 +136,8 @@ export function validateEvent(e: Obj): HttpError | null {
     const type = req(e, 'type', 'string') as string;
     req(e, 'ts', 'ts');
     req(e, 'received_at', 'ts');
+    // PS §7.2: received_at is "never earlier than ts" — an event that breaks this has an impossible value.
+    if (parseTimestamp(e.received_at)!.epochSec < parseTimestamp(e.ts)!.epochSec) return httpError(400, 'INVALID_FIELD');
     if (!(EVENT_TYPES as readonly string[]).includes(type)) return httpError(400, 'UNKNOWN_TYPE');
     TYPE_FIELDS[type]!(e);
     return null;

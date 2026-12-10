@@ -10,11 +10,12 @@
 | 0 Analysis | 18:22 | – | – | – | – | `b1a050b` |
 | 1 Skeleton | 18:33 | localhost | 32/40 (ACK placeholder) | – | 2 ms / 35 ms | `da8120b` |
 | 2–3 Sequencer, ledger, facts, features | 18:47 | localhost | 33/40 (no compiler yet) | – | 2 ms / 42 ms | `0441221` |
-| 3 Facts & features | | | | | | |
 | 4 Compiler | 18:53 | localhost | **40/40** | 2 compile tests | 2 ms / 49 ms | `97357b8` |
-| 5 Mechanics | | | | | | |
+| 5 Mechanics (capacity, verdicts, freeze) | 18:53 | localhost | 40/40 | in HTTP adversarial suite | – | `97357b8` |
 | 6 Adversarial | 19:00 | localhost | 40/40 | **53/53** (unit + HTTP adversarial) | – | `3482969` |
-| 7 Final (deployed) | | | | | | |
+| 6b More adversarial + fuzz | 19:05 | localhost + `node dist/server.js` | 40/40 | 57/57 (adds gap-fill, buffered duplicate, 6 parallel nights, 400-event fuzz) | 2 ms / 29 ms | `22396ca` |
+| 6c Independent audit fixes | 19:40 | localhost | 40/40 | **87/87** (multi-gap latency, 28 audit wordings, `received_at < ts`) | 2 ms / 50 ms | see git log |
+| 7 Final (deployed) | | VPS URL | _run `BASE_URL=<url> npm run harness` after deploy_ | | | |
 
 ## Coverage checklist (one row per hidden-test family)
 
@@ -25,7 +26,10 @@
 | Two sessions, same account ids, interleaved | `tests/adversarial/http.test.ts` | ☑ |
 | Duplicate after a RULES_UPDATE replays first answer byte-for-byte | `tests/adversarial/http.test.ts` | ☑ |
 | Dropped seq → gap timeout → late copy → `STALE_SEQ` | `tests/adversarial/http.test.ts` | ☑ |
-| Gap filled just before the timeout | `tests/adversarial/http.test.ts` | ☐ |
+| Gap filled just before the timeout | `tests/adversarial/http.test.ts` | ☑ |
+| Several non-adjacent gaps: every answer within ≈ one gap timeout | `tests/adversarial/http.test.ts` | ☑ |
+| Mutated events never give 5xx / HTML / hang (fuzz, 400 events) | `tests/adversarial/fuzz.test.ts` | ☑ |
+| Compiler wordings from the independent audit (28) | `tests/unit/compile-audit.test.ts` | ☑ |
 | 400 then valid copy of the same seq | `tests/adversarial/http.test.ts` | ☑ |
 | Every 400 code + `PAYLOAD_MISMATCH` + non-object JSON | `tests/adversarial/http.test.ts` | ☑ |
 | `neq`/`not_in` on missing (false), inside `not` (true), bool vs number, `contains_any` Bangla/case, empty lists/groups | `tests/unit/evaluate.test.ts` | ☑ |
@@ -35,7 +39,19 @@
 | Verdicts: release, capture, INTERNAL credit, no-effect cases, `confirmed_fraud` | `tests/adversarial/http.test.ts` | ☑ |
 | Freeze then `ACCOUNT_FROZEN`; credits into frozen account | `tests/adversarial/http.test.ts` | ☑ |
 
+## Independent audit (19:10)
+
+A read-only reviewer compared the code with both PDFs. Clean: all 49 feature rows, the 8 built-ins, the
+ledger, verdicts and freeze. Fixed:
+- **Latency:** non-adjacent gaps were given up one timer after another (5 gaps ⇒ 7.5 s). Each gap is now
+  timed from the first event behind it (A5).
+- **Compiler:** 28 wordings that compiled wrongly or to an unknown fact (glued clauses, "not counting this
+  one", amount filters after "whose amount is", plain-word enums in lists, more stop/freeze forms, empty
+  "at least one of" group). A deterministic per-ruleset step budget now bounds compile time (≈ 3.7 s worst).
+- **Validation:** `received_at` earlier than `ts` ⇒ `400 INVALID_FIELD` (A12).
+
 ## Known failures / open issues
 
-- Gap filled just before the timeout: covered implicitly by the ooo test, no dedicated timing test.
-- Deployed-URL runs pending (VPS deploy in progress).
+- Deployed-URL run pending: the user deploys with `deploy/setup.sh` on their VPS.
+- Rule wordings outside the desk conventions can still compile to an unknown (always-missing) fact; such a
+  leaf is false, so the rule simply does not match.
